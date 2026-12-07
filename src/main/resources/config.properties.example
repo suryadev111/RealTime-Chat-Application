@@ -1,0 +1,8 @@
+# Server Configuration
+server.port=9090
+
+# Database Configuration (MySQL default; SQLite fallback supported via jdbc:sqlite:chat.db)
+db.url=jdbc:mysql://localhost:3306/chat_app?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+db.user=root
+db.password=
+db.pool.maxSize=10

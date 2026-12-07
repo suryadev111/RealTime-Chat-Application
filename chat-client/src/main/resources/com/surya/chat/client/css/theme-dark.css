@@ -1,0 +1,28 @@
+.root {
+    -fx-bg-window: #23252d;
+    -fx-bg-card: #23252d;
+    -fx-bg-sidebar: #16171c;
+    -fx-bg-selected: #2a2c35;
+    -fx-bg-surface: #2f313a;
+    -fx-border-subtle: #2a2c35;
+    -fx-border-dashed: #3a3d4a;
+    -fx-accent: #5865f2;
+    -fx-accent-hover: #4752c4;
+    -fx-status-online: #3ba55d;
+    -fx-status-offline: #6b6e78;
+    -fx-text-primary: #e6e7ee;
+    -fx-text-secondary: #a3a6b4;
+    -fx-text-error: #ff8a8c;
+    -fx-text-on-accent: #ffffff;
+
+    /* Avatar palette */
+    -fx-avatar-0: #d97736;
+    -fx-avatar-1: #3b82c4;
+    -fx-avatar-2: #5865f2;
+    -fx-avatar-3: #3ba55d;
+    -fx-avatar-4: #9b59b6;
+    -fx-avatar-5: #e05d7b;
+
+    -fx-font-family: "Inter", "Segoe UI", sans-serif;
+    -fx-font-size: 14px;
+}

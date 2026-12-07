@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<StackPane xmlns="http://javafx.com/javafx/21"
+           xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.surya.chat.client.ui.LoginController"
+           styleClass="login-root"
+           prefWidth="960"
+           prefHeight="640">
+
+    <VBox styleClass="login-card"
+          maxWidth="400"
+          maxHeight="-Infinity"
+          spacing="16"
+          alignment="TOP_LEFT">
+
+        <VBox spacing="4">
+            <Label fx:id="titleLabel" text="Welcome back" styleClass="login-title"/>
+            <Label fx:id="subtitleLabel" text="Sign in to start chatting" styleClass="login-subtitle"/>
+        </VBox>
+
+        <HBox styleClass="mode-toggle-track" spacing="4">
+            <Button fx:id="loginTabButton"
+                    text="Log in"
+                    onAction="#onSelectLoginMode"
+                    maxWidth="Infinity"
+                    HBox.hgrow="ALWAYS"
+                    styleClass="mode-toggle-btn, mode-toggle-btn-active"/>
+            <Button fx:id="registerTabButton"
+                    text="Register"
+                    onAction="#onSelectRegisterMode"
+                    maxWidth="Infinity"
+                    HBox.hgrow="ALWAYS"
+                    styleClass="mode-toggle-btn"/>
+        </HBox>
+
+        <VBox spacing="6">
+            <Label text="Username" styleClass="field-label"/>
+            <TextField fx:id="usernameField"
+                       promptText="Enter your username"
+                       onAction="#onSubmit"
+                       styleClass="auth-input"/>
+        </VBox>
+
+        <VBox spacing="6">
+            <Label text="Password" styleClass="field-label"/>
+            <PasswordField fx:id="passwordField"
+                           promptText="Enter your password"
+                           onAction="#onSubmit"
+                           styleClass="auth-input"/>
+        </VBox>
+
+        <Label fx:id="errorLabel"
+               wrapText="true"
+               minHeight="20"
+               prefHeight="20"
+               styleClass="inline-error"/>
+
+        <Button fx:id="submitButton"
+                text="Log in"
+                defaultButton="true"
+                onAction="#onSubmit"
+                maxWidth="Infinity"
+                styleClass="primary-button">
+            <graphic>
+                <ProgressIndicator fx:id="loadingSpinner"
+                                   visible="false"
+                                   managed="false"
+                                   styleClass="button-spinner"/>
+            </graphic>
+            <VBox.margin>
+                <Insets top="4"/>
+            </VBox.margin>
+        </Button>
+
+        <HBox alignment="CENTER">
+            <Label fx:id="serverFooterLabel" text="Server: localhost:9090" styleClass="login-footer"/>
+        </HBox>
+    </VBox>
+</StackPane>

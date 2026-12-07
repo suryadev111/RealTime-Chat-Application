@@ -1,0 +1,8 @@
+target/
+chat-client/target/
+.idea/
+.vscode/
+*.iml
+*.db
+*.log
+src/main/resources/config.properties

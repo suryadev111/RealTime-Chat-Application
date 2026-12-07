@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Priority?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<BorderPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="com.surya.chat.client.ui.MainController"
+            styleClass="app-root"
+            prefWidth="1040"
+            prefHeight="660">
+
+    <!-- Left Sidebar (280 px) -->
+    <left>
+        <VBox styleClass="sidebar" prefWidth="280" minWidth="280" maxWidth="280">
+            <VBox spacing="12" VBox.vgrow="ALWAYS">
+                <padding>
+                    <Insets top="18" right="14" bottom="14" left="14"/>
+                </padding>
+
+                <Label text="RealTime Chat" styleClass="sidebar-title"/>
+
+                <TextField fx:id="searchField"
+                           promptText="Search or start chat (Enter)"
+                           onAction="#onSearchEnter"
+                           styleClass="search-input"/>
+
+                <VBox spacing="6">
+                    <Label text="CHATS" styleClass="section-header">
+                        <padding>
+                            <Insets top="6" left="4"/>
+                        </padding>
+                    </Label>
+                    <ListView fx:id="chatsListView"
+                              styleClass="sidebar-list"
+                              prefHeight="160"/>
+                </VBox>
+
+                <VBox spacing="6">
+                    <HBox alignment="CENTER_LEFT">
+                        <padding>
+                            <Insets top="4" left="4" right="4"/>
+                        </padding>
+                        <Label text="GROUPS" styleClass="section-header"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Button fx:id="joinGroupButton"
+                                text="Join"
+                                onAction="#onJoinGroup"
+                                styleClass="section-action-button"/>
+                    </HBox>
+                    <ListView fx:id="groupsListView"
+                              styleClass="sidebar-list"
+                              prefHeight="120"/>
+                </VBox>
+
+                <Button text="+ New group"
+                        onAction="#onNewGroup"
+                        maxWidth="Infinity"
+                        styleClass="dashed-button"/>
+
+                <Region VBox.vgrow="ALWAYS"/>
+            </VBox>
+
+            <HBox styleClass="sidebar-footer" alignment="CENTER_LEFT" spacing="10">
+                <padding>
+                    <Insets top="12" right="14" bottom="12" left="14"/>
+                </padding>
+                <StackPane fx:id="footerAvatar" minWidth="32" minHeight="32" prefWidth="32" prefHeight="32" maxWidth="32" maxHeight="32">
+                    <Label fx:id="footerAvatarLetter" styleClass="avatar-letter"/>
+                </StackPane>
+                <VBox spacing="1">
+                    <Label fx:id="footerUsernameLabel" text="surya" styleClass="footer-username"/>
+                    <Label fx:id="footerStatusLabel" text="online" styleClass="footer-status"/>
+                </VBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Button fx:id="settingsButton" text="⚙" onAction="#onOpenSettings" styleClass="icon-button"/>
+            </HBox>
+        </VBox>
+    </left>
+
+    <!-- Right Chat Pane -->
+    <center>
+        <VBox styleClass="chat-pane">
+            <!-- Connection Lost Banner -->
+            <HBox fx:id="disconnectBanner"
+                  styleClass="disconnect-banner"
+                  alignment="CENTER"
+                  spacing="12"
+                  visible="false"
+                  managed="false">
+                <Label fx:id="disconnectBannerLabel"
+                       text="Disconnected"
+                       styleClass="disconnect-banner-text"/>
+                <Button fx:id="reconnectButton"
+                        text="Reconnect"
+                        onAction="#onReconnect"
+                        styleClass="reconnect-button"/>
+            </HBox>
+
+            <!-- Empty State (shown when no conversation is selected) -->
+            <VBox fx:id="emptyStatePane"
+                  styleClass="empty-state-pane"
+                  alignment="CENTER"
+                  spacing="14"
+                  VBox.vgrow="ALWAYS">
+                <StackPane styleClass="empty-state-icon-circle" minWidth="72" minHeight="72" prefWidth="72" prefHeight="72" maxWidth="72" maxHeight="72">
+                    <javafx.scene.shape.SVGPath
+                            content="M20 2H4C2.9 2 2 2.9 2 4v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.17L4 17.17V4h16v12z"
+                            styleClass="empty-state-svg"/>
+                </StackPane>
+                <Label text="RealTime Chat" styleClass="empty-state-title"/>
+                <Label text="Pick a conversation or group on the left to start chatting,&#10;or type a username in Search and press Enter."
+                       textAlignment="CENTER"
+                       wrapText="true"
+                       maxWidth="360"
+                       styleClass="empty-state-subtitle"/>
+                <HBox alignment="CENTER" spacing="10">
+                    <Button text="+ New group" onAction="#onNewGroup" styleClass="empty-state-btn"/>
+                    <Button text="Join group" onAction="#onJoinGroup" styleClass="empty-state-btn-secondary"/>
+                </HBox>
+            </VBox>
+
+            <!-- Active Conversation Area (hidden until a conversation is selected) -->
+            <VBox fx:id="activeChatPane" VBox.vgrow="ALWAYS" visible="false" managed="false">
+                <!-- Header -->
+                <HBox styleClass="chat-header" alignment="CENTER_LEFT" spacing="12">
+                    <padding>
+                        <Insets top="14" right="20" bottom="14" left="20"/>
+                    </padding>
+                    <StackPane fx:id="headerAvatar" minWidth="36" minHeight="36" prefWidth="36" prefHeight="36" maxWidth="36" maxHeight="36" visible="false" managed="false">
+                        <Label fx:id="headerAvatarLetter" styleClass="avatar-letter"/>
+                    </StackPane>
+                    <Label fx:id="headerHashLabel" text="#" styleClass="header-hash" visible="false" managed="false"/>
+                    <VBox spacing="1">
+                        <Label fx:id="headerNameLabel" text="Select a conversation" styleClass="header-name"/>
+                        <Label fx:id="headerStatusLabel" text="Choose a user or press Enter in search" styleClass="header-status-offline"/>
+                    </VBox>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Button fx:id="leaveGroupButton"
+                            text="Leave group"
+                            onAction="#onLeaveGroup"
+                            visible="false"
+                            managed="false"
+                            styleClass="leave-button"/>
+                </HBox>
+
+                <!-- Messages -->
+                <ListView fx:id="messageListView"
+                          styleClass="message-list"
+                          VBox.vgrow="ALWAYS"/>
+
+                <!-- Inline Error Notice -->
+                <Label fx:id="errorNoticeLabel"
+                       styleClass="chat-error-notice"
+                       wrapText="true"
+                       visible="false"
+                       managed="false">
+                    <VBox.margin>
+                        <Insets top="4" right="20" bottom="0" left="20"/>
+                    </VBox.margin>
+                </Label>
+
+                <!-- Input Bar -->
+                <HBox styleClass="input-bar" alignment="CENTER" spacing="12">
+                    <padding>
+                        <Insets top="12" right="20" bottom="16" left="20"/>
+                    </padding>
+                    <TextField fx:id="messageInputField"
+                               promptText="Type a message"
+                               onAction="#onSendMessage"
+                               HBox.hgrow="ALWAYS"
+                               styleClass="message-input"/>
+                    <Button fx:id="sendButton"
+                            text="Send"
+                            onAction="#onSendMessage"
+                            styleClass="send-button"/>
+                </HBox>
+            </VBox>
+        </VBox>
+    </center>
+</BorderPane>
