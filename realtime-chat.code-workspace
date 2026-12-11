@@ -1,0 +1,24 @@
+{
+    "folders": [
+        {
+            "name": "chat-app (Server)",
+            "path": "."
+        },
+        {
+            "name": "chat-client (JavaFX)",
+            "path": "chat-client"
+        }
+    ],
+    "settings": {
+        "java.configuration.updateBuildConfiguration": "automatic",
+        "java.import.maven.enabled": true,
+        "java.import.gradle.enabled": false,
+        "java.import.exclusions": [
+            "**/target/**",
+            "**/data/**",
+            "**/.git/**",
+            "**/certs/**"
+        ],
+        "css.lint.unknownProperties": "ignore"
+    }
+}

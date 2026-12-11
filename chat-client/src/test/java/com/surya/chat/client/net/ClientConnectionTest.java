@@ -2,49 +2,46 @@ package com.surya.chat.client.net;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.PrintWriter;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLHandshakeException;
+import java.io.EOFException;
+import java.security.cert.CertPathBuilderException;
+import java.security.cert.CertificateExpiredException;
+import java.security.cert.CertificateNotYetValidException;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientConnectionTest {
 
     @Test
-    void sendsReceivesAndNotifiesOnDisconnect() throws Exception {
-        BlockingQueue<String> receivedLines = new LinkedBlockingQueue<>();
-        CountDownLatch disconnected = new CountDownLatch(1);
+    void classifiesPlainServerOnTlsPort() {
+        String msg1 = ClientConnection.classifySslError(new SSLException("Unrecognized SSL message, plaintext connection?"));
+        assertTrue(msg1.contains("Server does not speak TLS"));
 
-        try (ServerSocket server = new ServerSocket(0)) {
-            Thread serverThread = new Thread(() -> {
-                try (Socket client = server.accept();
-                     BufferedReader in = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
-                     PrintWriter out = new PrintWriter(new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8), true)) {
-                    String line = in.readLine();
-                    out.println("OK|echo:" + line);
-                } catch (Exception ignored) {
-                }
-            }, "test-echo-server");
-            serverThread.start();
+        SSLHandshakeException remoteTerminated = new SSLHandshakeException("Remote host terminated the handshake");
+        remoteTerminated.initCause(new EOFException("SSL peer shut down incorrectly"));
+        String msg2 = ClientConnection.classifySslError(remoteTerminated);
+        assertTrue(msg2.contains("Server does not speak TLS"));
+    }
 
-            ClientConnection conn = new ClientConnection(receivedLines::add, reason -> disconnected.countDown());
-            conn.connect("127.0.0.1", server.getLocalPort());
-            assertTrue(conn.isConnected());
+    @Test
+    void classifiesUntrustedAndExpiredCertificates() {
+        SSLHandshakeException untrusted = new SSLHandshakeException("PKIX path building failed");
+        untrusted.initCause(new CertPathBuilderException("unable to find valid certification path"));
+        assertTrue(ClientConnection.classifySslError(untrusted).contains("Certificate not trusted"));
 
-            conn.send("USERS");
-            assertEquals("OK|echo:USERS", receivedLines.poll(3, TimeUnit.SECONDS));
-            assertTrue(disconnected.await(3, TimeUnit.SECONDS));
-            assertFalse(conn.isConnected());
-        }
+        SSLHandshakeException expired = new SSLHandshakeException("Certificate check failed");
+        expired.initCause(new CertificateExpiredException("NotAfter: Mon Jan 01 00:00:00 UTC 2024"));
+        assertTrue(ClientConnection.classifySslError(expired).contains("expired"));
+
+        SSLHandshakeException notYet = new SSLHandshakeException("Certificate check failed");
+        notYet.initCause(new CertificateNotYetValidException("NotBefore: Mon Jan 01 00:00:00 UTC 2099"));
+        assertTrue(ClientConnection.classifySslError(notYet).contains("expired or is not yet valid"));
+    }
+
+    @Test
+    void classifiesHostnameMismatch() {
+        SSLHandshakeException mismatch = new SSLHandshakeException("No subject alternative DNS name matching example.com found.");
+        assertTrue(ClientConnection.classifySslError(mismatch).contains("Certificate does not match the host"));
     }
 }

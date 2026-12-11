@@ -8,12 +8,14 @@ import com.surya.chat.client.util.Prefs;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.TextField;
 
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -79,6 +81,25 @@ public class LoginController {
         setRegisterMode(true);
     }
 
+    @FXML
+    private void onOpenSettings() {
+        if (prefs == null || submitButton == null || submitButton.getScene() == null) {
+            return;
+        }
+        Scene scene = submitButton.getScene();
+        SettingsDialog.show(scene.getWindow(), prefs, () -> {
+            String themeCss = "light".equalsIgnoreCase(prefs.getTheme())
+                    ? "/com/surya/chat/client/css/theme-light.css"
+                    : "/com/surya/chat/client/css/theme-dark.css";
+            scene.getStylesheets().setAll(
+                    Objects.requireNonNull(getClass().getResource(themeCss)).toExternalForm(),
+                    Objects.requireNonNull(getClass().getResource("/com/surya/chat/client/css/components.css")).toExternalForm()
+            );
+        });
+        serverFooterLabel.setText("Server: " + prefs.getHost() + ":" + prefs.getPort());
+        clearError();
+    }
+
     private void setRegisterMode(boolean register) {
         this.registerMode = register;
         clearError();
@@ -109,9 +130,18 @@ public class LoginController {
         String password = passwordField.getText() != null ? passwordField.getText() : "";
         String host = prefs.getHost();
         int port = prefs.getPort();
+        boolean useTls = prefs.isTlsEnabled();
+        String trustedCertPath = prefs.getTrustedCertPath();
         boolean isRegister = registerMode;
 
+        String validationError = AuthService.validateCredentials(username, password, isRegister);
+        if (validationError != null) {
+            showError(validationError);
+            return;
+        }
+
         setLoading(true);
+        passwordField.clear();
 
         Task<AuthResult> authTask = new Task<>() {
             @Override
@@ -119,6 +149,8 @@ public class LoginController {
                 return authService.authenticate(
                         host,
                         port,
+                        useTls,
+                        trustedCertPath,
                         username,
                         password,
                         isRegister,
@@ -133,8 +165,9 @@ public class LoginController {
             AuthResult result = authTask.getValue();
             if (result.success()) {
                 sessionState.setCurrentUsername(result.username());
-                sessionState.setCurrentPassword(password);
-                sessionState.setServerEndpoint(host, port);
+                sessionState.setSessionToken(result.token());
+                sessionState.setServerEndpoint(host, port, useTls, trustedCertPath);
+            sessionState.setFilePort(prefs.getFilePort());
                 sessionState.setConnected(true);
                 if (onAuthSuccess != null) {
                     onAuthSuccess.accept(result.connection());

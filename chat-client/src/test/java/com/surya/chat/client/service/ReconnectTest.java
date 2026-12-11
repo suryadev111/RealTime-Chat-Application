@@ -1,5 +1,7 @@
 package com.surya.chat.client.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.surya.chat.client.model.ChatMessage;
 import com.surya.chat.client.model.Conversation;
 import com.surya.chat.client.model.SessionState;
@@ -27,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReconnectTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @BeforeAll
     static void initJavaFx() throws Exception {
@@ -72,19 +76,26 @@ class ReconnectTest {
                          PrintWriter out = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8)) {
                         String line;
                         while ((line = in.readLine()) != null) {
-                            if ("LOGIN|surya|pass123".equals(line)) {
-                                out.println("OK|Logged in as surya");
-                            } else if ("USERS".equals(line)) {
-                                out.println("USERS|surya,bob");
+                            JsonNode req = MAPPER.readTree(line);
+                            String id = req.path("id").asText();
+                            String type = req.path("type").asText();
+                            if ("HELLO".equals(type)) {
+                                out.println("{\"id\":\"" + id + "\",\"ok\":true,\"protocol\":2}");
+                            } else if ("RESUME".equals(type)) {
+                                assertEquals("tok-123", req.path("token").asText());
+                                out.println("{\"id\":\"" + id + "\",\"ok\":true,\"username\":\"surya\"}");
+                            } else if ("USERS".equals(type)) {
+                                out.println("{\"id\":\"" + id + "\",\"ok\":true,\"users\":[\"surya\",\"bob\"]}");
                                 sawUsers.set(true);
                                 reconnectCommandsDone.countDown();
-                            } else if ("GROUPS".equals(line)) {
-                                out.println("GROUPS|team");
+                            } else if ("ALL_USERS".equals(type)) {
+                                out.println("{\"id\":\"" + id + "\",\"ok\":true,\"users\":[\"bob\"]}");
+                            } else if ("GROUPS".equals(type)) {
+                                out.println("{\"id\":\"" + id + "\",\"ok\":true,\"groups\":[\"team\"]}");
                                 sawGroups.set(true);
                                 reconnectCommandsDone.countDown();
-                            } else if ("HISTORY|bob|50".equals(line)) {
-                                out.println("HISTORY|bob|existing|" + msgTime);
-                                out.println("OK|History complete (1)");
+                            } else if ("HISTORY".equals(type) && "user:bob".equals(req.path("conversation").asText())) {
+                                out.println("{\"id\":\"" + id + "\",\"ok\":true,\"messages\":[{\"messageId\":1,\"from\":\"bob\",\"text\":\"existing\",\"sentAt\":\"" + msgTime + "\"}]}");
                                 sawHistory.set(true);
                                 reconnectCommandsDone.countDown();
                             }
@@ -102,7 +113,7 @@ class ReconnectTest {
 
             SessionState state = new SessionState();
             state.setCurrentUsername("surya");
-            state.setCurrentPassword("pass123");
+            state.setSessionToken("tok-123");
             state.setServerEndpoint("127.0.0.1", port);
             state.setConnected(true);
 
@@ -142,10 +153,20 @@ class ReconnectTest {
             svcRef.set(service);
 
             initialConn.connect("127.0.0.1", port);
-            assertTrue(disconnectedLatch.await(3, TimeUnit.SECONDS));
-            assertTrue(reconnectedLatch.await(3, TimeUnit.SECONDS));
-            assertTrue(reconnectCommandsDone.await(3, TimeUnit.SECONDS));
-            Thread.sleep(100);
+            assertTrue(disconnectedLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(reconnectedLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(reconnectCommandsDone.await(5, TimeUnit.SECONDS));
+            long waitDeadline = System.currentTimeMillis() + 5000;
+            while (System.currentTimeMillis() < waitDeadline) {
+                CompletableFuture<Boolean> ready = new CompletableFuture<>();
+                Platform.runLater(() -> ready.complete(
+                        state.isConnected() && bob.isHistoryLoaded()
+                                && bob.getMessages().stream().filter(m -> !m.daySeparator()).count() == 1));
+                if (Boolean.TRUE.equals(ready.get(2, TimeUnit.SECONDS))) {
+                    break;
+                }
+                Thread.sleep(20);
+            }
 
             assertTrue(sawUsers.get());
             assertTrue(sawGroups.get());
@@ -183,10 +204,15 @@ class ReconnectTest {
                         try (Socket s = server.accept();
                              BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
                              PrintWriter out = new PrintWriter(s.getOutputStream(), true, StandardCharsets.UTF_8)) {
+                            JsonNode hello = MAPPER.readTree(in.readLine());
+                            out.println("{\"id\":\"" + hello.path("id").asText() + "\",\"ok\":true,\"protocol\":2}");
                             String line = in.readLine();
-                            if (line != null && line.startsWith("LOGIN|")) {
-                                loginAttempts.incrementAndGet();
-                                out.println("ERROR|User already logged in");
+                            if (line != null) {
+                                JsonNode req = MAPPER.readTree(line);
+                                if ("RESUME".equals(req.path("type").asText())) {
+                                    loginAttempts.incrementAndGet();
+                                    out.println("{\"id\":\"" + req.path("id").asText() + "\",\"ok\":false,\"error\":\"INVALID_TOKEN\",\"message\":\"Your session expired, please log in again.\"}");
+                                }
                             }
                         }
                     }
@@ -198,7 +224,7 @@ class ReconnectTest {
 
             SessionState state = new SessionState();
             state.setCurrentUsername("surya");
-            state.setCurrentPassword("pass123");
+            state.setSessionToken("tok-123");
             state.setServerEndpoint("127.0.0.1", port);
             state.setConnected(true);
 
@@ -228,10 +254,85 @@ class ReconnectTest {
 
             conn.connect("127.0.0.1", port);
             assertTrue(fallbackLatch.await(3, TimeUnit.SECONDS));
-            assertEquals(ReconnectBackoff.MAX_DUPLICATE_LOGIN_RETRIES, loginAttempts.get());
-            assertTrue(fallbackMsg.get().contains("Previous session is still active"));
+            assertEquals(1, loginAttempts.get());
+            assertTrue(fallbackMsg.get().contains("Your session expired, please log in again."));
             assertFalse(state.isConnected());
-            assertEquals("", state.getCurrentPassword());
+            assertEquals("", state.getSessionToken());
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void reconnectsAfterMissingPong() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            int port = server.getLocalPort();
+            CountDownLatch sawPing = new CountDownLatch(1);
+            CountDownLatch reconnected = new CountDownLatch(1);
+
+            Thread serverThread = new Thread(() -> {
+                try {
+                    // 1. First connection ignores PING so heartbeat times out
+                    try (Socket s1 = server.accept();
+                         BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = in1.readLine()) != null) {
+                            JsonNode req = MAPPER.readTree(line);
+                            if ("PING".equals(req.path("type").asText())) {
+                                sawPing.countDown();
+                                // Intentionally do NOT send PONG reply
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    // 2. Reconnected session handles HELLO + LOGIN
+                    try (Socket s2 = server.accept();
+                         BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8));
+                         PrintWriter out2 = new PrintWriter(s2.getOutputStream(), true, StandardCharsets.UTF_8)) {
+                        String line;
+                        while ((line = in2.readLine()) != null) {
+                            JsonNode req = MAPPER.readTree(line);
+                            String id = req.path("id").asText();
+                            String type = req.path("type").asText();
+                            if ("HELLO".equals(type)) {
+                                out2.println("{\"id\":\"" + id + "\",\"ok\":true,\"protocol\":2}");
+                            } else if ("RESUME".equals(type)) {
+                                out2.println("{\"id\":\"" + id + "\",\"ok\":true,\"username\":\"surya\"}");
+                                Thread.sleep(150);
+                                break;
+                            } else if ("USERS".equals(type) || "ALL_USERS".equals(type)) {
+                                out2.println("{\"id\":\"" + id + "\",\"ok\":true,\"users\":[\"surya\"]}");
+                            } else if ("GROUPS".equals(type)) {
+                                out2.println("{\"id\":\"" + id + "\",\"ok\":true,\"groups\":[]}");
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            serverThread.setDaemon(true);
+            serverThread.start();
+
+            SessionState state = new SessionState();
+            state.setCurrentUsername("surya");
+            state.setSessionToken("tok-ping");
+            state.setServerEndpoint("127.0.0.1", port);
+            state.setConnected(true);
+
+            AtomicReference<ChatService> svcRef = new AtomicReference<>();
+            ClientConnection conn = new ClientConnection(
+                    l -> svcRef.get().handleServerLine(l),
+                    r -> svcRef.get().handleDisconnect(r)
+            );
+            ChatService service = new ChatService(
+                    state, conn, new AuthService(), 20L, 60L, 80L,
+                    null, null, null, reconnected::countDown, null
+            );
+            svcRef.set(service);
+
+            conn.connect("127.0.0.1", port);
+            assertTrue(sawPing.await(3, TimeUnit.SECONDS));
+            assertTrue(reconnected.await(5, TimeUnit.SECONDS));
+            assertTrue(state.isConnected());
             service.shutdown();
         }
     }

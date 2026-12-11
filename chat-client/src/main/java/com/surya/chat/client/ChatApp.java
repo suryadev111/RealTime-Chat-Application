@@ -154,6 +154,7 @@ public class ChatApp extends Application {
         chatService.requestOnlineUsers();
         chatService.requestAllUsers();
         chatService.requestGroups();
+        chatService.setSendReadReceipts(prefs.isSendReadReceipts());
 
         primaryStage.setTitle("RealTime Chat - " + sessionState.getCurrentUsername());
         primaryStage.setScene(scene);

@@ -4,6 +4,7 @@
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.ProgressBar?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
@@ -11,6 +12,7 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.SVGPath?>
 
 <BorderPane xmlns="http://javafx.com/javafx/21"
             xmlns:fx="http://javafx.com/fxml/1"
@@ -34,7 +36,14 @@
                            onAction="#onSearchEnter"
                            styleClass="search-input"/>
 
-                <VBox spacing="6">
+                <ListView fx:id="userSearchResultsList"
+                          styleClass="sidebar-list search-results-list"
+                          maxHeight="160"
+                          prefHeight="120"
+                          visible="false"
+                          managed="false"/>
+
+                <VBox spacing="6" VBox.vgrow="ALWAYS">
                     <Label text="CHATS" styleClass="section-header">
                         <padding>
                             <Insets top="6" left="4"/>
@@ -42,32 +51,62 @@
                     </Label>
                     <ListView fx:id="chatsListView"
                               styleClass="sidebar-list"
-                              prefHeight="160"/>
+                              minHeight="60"
+                              prefHeight="0"
+                              VBox.vgrow="ALWAYS"/>
                 </VBox>
 
-                <VBox spacing="6">
-                    <HBox alignment="CENTER_LEFT">
+                <VBox spacing="6" VBox.vgrow="ALWAYS">
+                    <Label text="GROUPS" styleClass="section-header">
                         <padding>
-                            <Insets top="4" left="4" right="4"/>
+                            <Insets top="4" left="4"/>
                         </padding>
-                        <Label text="GROUPS" styleClass="section-header"/>
-                        <Region HBox.hgrow="ALWAYS"/>
-                        <Button fx:id="joinGroupButton"
-                                text="Join"
-                                onAction="#onJoinGroup"
-                                styleClass="section-action-button"/>
-                    </HBox>
+                    </Label>
                     <ListView fx:id="groupsListView"
                               styleClass="sidebar-list"
-                              prefHeight="120"/>
+                              minHeight="60"
+                              prefHeight="0"
+                              VBox.vgrow="ALWAYS"/>
                 </VBox>
 
-                <Button text="+ New group"
-                        onAction="#onNewGroup"
-                        maxWidth="Infinity"
-                        styleClass="dashed-button"/>
+                <VBox fx:id="archivedSection" spacing="4" visible="false" managed="false">
+                    <Button fx:id="archivedToggleButton"
+                            text="ARCHIVED (0)"
+                            onAction="#onToggleArchived"
+                            maxWidth="Infinity"
+                            styleClass="archived-toggle-btn"/>
+                    <ListView fx:id="archivedListView"
+                              styleClass="sidebar-list"
+                              minHeight="50"
+                              maxHeight="130"
+                              prefHeight="90"
+                              visible="false"
+                              managed="false"/>
+                </VBox>
 
-                <Region VBox.vgrow="ALWAYS"/>
+                <HBox spacing="6">
+                    <Button fx:id="newGroupButton"
+                            text="+ New"
+                            onAction="#onNewGroup"
+                            HBox.hgrow="ALWAYS"
+                            maxWidth="Infinity"
+                            prefWidth="0"
+                            styleClass="dashed-button"/>
+                    <Button fx:id="joinGroupButton"
+                            text="Join"
+                            onAction="#onJoinGroup"
+                            HBox.hgrow="ALWAYS"
+                            maxWidth="Infinity"
+                            prefWidth="0"
+                            styleClass="dashed-button"/>
+                    <Button fx:id="joinByCodeButton"
+                            text="Join code"
+                            onAction="#onJoinByCode"
+                            HBox.hgrow="ALWAYS"
+                            maxWidth="Infinity"
+                            prefWidth="0"
+                            styleClass="dashed-button"/>
+                </HBox>
             </VBox>
 
             <HBox styleClass="sidebar-footer" alignment="CENTER_LEFT" spacing="10">
@@ -79,7 +118,10 @@
                 </StackPane>
                 <VBox spacing="1">
                     <Label fx:id="footerUsernameLabel" text="surya" styleClass="footer-username"/>
-                    <Label fx:id="footerStatusLabel" text="online" styleClass="footer-status"/>
+                    <HBox spacing="6" alignment="CENTER_LEFT">
+                        <Label fx:id="footerStatusLabel" text="online" styleClass="footer-status"/>
+                        <Label fx:id="footerTlsLabel" text="not encrypted" styleClass="footer-tls-plain"/>
+                    </HBox>
                 </VBox>
                 <Region HBox.hgrow="ALWAYS"/>
                 <Button fx:id="settingsButton" text="⚙" onAction="#onOpenSettings" styleClass="icon-button"/>
@@ -145,12 +187,112 @@
                         <Label fx:id="headerStatusLabel" text="Choose a user or press Enter in search" styleClass="header-status-offline"/>
                     </VBox>
                     <Region HBox.hgrow="ALWAYS"/>
+                    <Button fx:id="inChatSearchButton"
+                            text="Search"
+                            onAction="#onToggleInChatSearch"
+                            styleClass="secondary-button"/>
+                    <Button fx:id="blockUserButton"
+                            text="Block"
+                            onAction="#onToggleBlockUser"
+                            visible="false"
+                            managed="false"
+                            styleClass="secondary-button"/>
+                    <Button fx:id="groupInfoButton"
+                            text="Info"
+                            onAction="#onOpenGroupInfo"
+                            visible="false"
+                            managed="false"
+                            styleClass="secondary-button"/>
                     <Button fx:id="leaveGroupButton"
                             text="Leave group"
                             onAction="#onLeaveGroup"
                             visible="false"
                             managed="false"
                             styleClass="leave-button"/>
+                </HBox>
+
+                <!-- In-Chat Message Search Bar -->
+                <VBox fx:id="inChatSearchContainer" visible="false" managed="false" spacing="4">
+                    <HBox fx:id="inChatSearchBar" styleClass="inchat-search-bar" alignment="CENTER_LEFT" spacing="6">
+                        <padding>
+                            <Insets top="8" right="16" bottom="8" left="16"/>
+                        </padding>
+                        <TextField fx:id="inChatSearchField"
+                                   promptText="Search messages..."
+                                   onAction="#onExecuteInChatSearch"
+                                   HBox.hgrow="ALWAYS"
+                                   styleClass="search-input"/>
+                        <TextField fx:id="searchFromDateField"
+                                   promptText="From (YYYY-MM-DD)"
+                                   prefWidth="125"
+                                   styleClass="search-input"/>
+                        <TextField fx:id="searchToDateField"
+                                   promptText="To (YYYY-MM-DD)"
+                                   prefWidth="115"
+                                   styleClass="search-input"/>
+                        <Button fx:id="inChatSearchGoButton"
+                                text="Find"
+                                minWidth="-Infinity"
+                                onAction="#onExecuteInChatSearch"
+                                styleClass="section-action-button"/>
+                        <Button fx:id="inChatSearchCloseButton"
+                                text="✕"
+                                onAction="#onToggleInChatSearch"
+                                styleClass="icon-button"/>
+                    </HBox>
+                    <ListView fx:id="inChatSearchResultsList"
+                              styleClass="search-results-list"
+                              maxHeight="160"
+                              prefHeight="120"
+                              visible="false"
+                              managed="false"/>
+                </VBox>
+
+                <!-- Pinned Message Banner -->
+                <HBox fx:id="pinnedBanner"
+                      styleClass="pinned-banner"
+                      alignment="CENTER_LEFT"
+                      spacing="8"
+                      visible="false"
+                      managed="false"
+                      onMouseClicked="#onPinnedBannerClick">
+                    <padding>
+                        <Insets top="7" right="16" bottom="7" left="16"/>
+                    </padding>
+                    <Label text="Pinned:" styleClass="pinned-banner-tag"/>
+                    <Label fx:id="pinnedBannerLabel"
+                           text=""
+                           styleClass="pinned-banner-label"
+                           HBox.hgrow="ALWAYS"
+                           maxWidth="Infinity"/>
+                    <Button fx:id="viewPinsButton"
+                            text="Pins"
+                            minWidth="-Infinity"
+                            onAction="#onOpenGroupInfo"
+                            styleClass="section-action-button"/>
+                </HBox>
+
+                <!-- History Failed / Retry Notice -->
+                <HBox fx:id="historyRetryBanner"
+                      styleClass="history-retry-banner"
+                      alignment="CENTER_LEFT"
+                      spacing="10"
+                      visible="false"
+                      managed="false">
+                    <padding>
+                        <Insets top="8" right="16" bottom="8" left="16"/>
+                    </padding>
+                    <Label fx:id="historyRetryLabel"
+                           text="Failed to load history."
+                           styleClass="history-retry-label"
+                           wrapText="true"
+                           HBox.hgrow="ALWAYS"
+                           maxWidth="Infinity"/>
+                    <Button fx:id="retryHistoryButton"
+                            text="Retry"
+                            minWidth="-Infinity"
+                            onAction="#onRetryHistory"
+                            styleClass="disconnect-reconnect-btn"/>
                 </HBox>
 
                 <!-- Messages -->
@@ -169,18 +311,112 @@
                     </VBox.margin>
                 </Label>
 
+                <!-- Reply / Edit Mode Bar -->
+                <HBox fx:id="composeModeBar"
+                      styleClass="compose-mode-bar"
+                      alignment="CENTER_LEFT"
+                      spacing="10"
+                      visible="false"
+                      managed="false">
+                    <padding>
+                        <Insets top="8" right="14" bottom="8" left="14"/>
+                    </padding>
+                    <Region styleClass="compose-mode-stripe" minWidth="3" prefWidth="3" maxWidth="3"/>
+                    <VBox spacing="2" HBox.hgrow="ALWAYS">
+                        <Label fx:id="composeModeTitle" text="Replying to" styleClass="compose-mode-title"/>
+                        <Label fx:id="composeModePreview" text="" styleClass="compose-mode-preview"/>
+                    </VBox>
+                    <Button fx:id="cancelComposeModeButton"
+                            text="✕"
+                            onAction="#onCancelComposeMode"
+                            styleClass="icon-button"/>
+                </HBox>
+
+                <!-- Pending Attachment Bar -->
+                <HBox fx:id="pendingAttachmentBar"
+                      styleClass="compose-mode-bar"
+                      alignment="CENTER_LEFT"
+                      spacing="10"
+                      visible="false"
+                      managed="false">
+                    <padding>
+                        <Insets top="8" right="14" bottom="8" left="14"/>
+                    </padding>
+                    <Region styleClass="compose-mode-stripe" minWidth="3" prefWidth="3" maxWidth="3"/>
+                    <VBox spacing="3" HBox.hgrow="ALWAYS">
+                        <HBox spacing="8" alignment="CENTER_LEFT">
+                            <Label fx:id="pendingAttachmentName" text="" styleClass="compose-mode-title"/>
+                            <Label fx:id="pendingAttachmentSize" text="" styleClass="compose-mode-preview"/>
+                        </HBox>
+                        <ProgressBar fx:id="uploadProgressBar" progress="0" maxWidth="Infinity"
+                                     visible="false" managed="false" styleClass="transfer-progress-bar"/>
+                        <Label fx:id="uploadErrorLabel" text="" styleClass="history-retry-label"
+                               wrapText="true" visible="false" managed="false"/>
+                    </VBox>
+                    <Button fx:id="retryUploadButton"
+                            text="Retry"
+                            onAction="#onRetryUpload"
+                            visible="false"
+                            managed="false"
+                            styleClass="section-action-button"/>
+                    <Button fx:id="cancelUploadButton"
+                            text="Cancel"
+                            onAction="#onCancelUpload"
+                            visible="false"
+                            managed="false"
+                            styleClass="secondary-button"/>
+                    <Button fx:id="removeAttachmentButton"
+                            text="Remove"
+                            onAction="#onRemovePendingAttachment"
+                            styleClass="secondary-button"/>
+                </HBox>
+
+                <!-- Blocked User Banner -->
+                <HBox fx:id="blockedBanner"
+                      styleClass="blocked-banner"
+                      alignment="CENTER_LEFT"
+                      spacing="10"
+                      visible="false"
+                      managed="false">
+                    <padding>
+                        <Insets top="12" right="20" bottom="14" left="20"/>
+                    </padding>
+                    <Label fx:id="blockedBannerLabel"
+                           text="You blocked this user. Unblock to send messages."
+                           styleClass="blocked-banner-label"
+                           HBox.hgrow="ALWAYS"
+                           maxWidth="Infinity"/>
+                    <Button fx:id="unblockBannerButton"
+                            text="Unblock"
+                            onAction="#onToggleBlockUser"
+                            styleClass="secondary-button"/>
+                </HBox>
+
                 <!-- Input Bar -->
-                <HBox styleClass="input-bar" alignment="CENTER" spacing="12">
+                <HBox fx:id="inputBar" styleClass="input-bar" alignment="CENTER" spacing="12" minHeight="-Infinity">
                     <padding>
                         <Insets top="12" right="20" bottom="16" left="20"/>
                     </padding>
+                    <Button fx:id="attachButton"
+                            minWidth="-Infinity"
+                            minHeight="-Infinity"
+                            onAction="#onAttachFile"
+                            styleClass="attach-button">
+                        <graphic>
+                            <SVGPath content="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"
+                                     styleClass="attach-icon"/>
+                        </graphic>
+                    </Button>
                     <TextField fx:id="messageInputField"
                                promptText="Type a message"
                                onAction="#onSendMessage"
+                               minWidth="120"
                                HBox.hgrow="ALWAYS"
                                styleClass="message-input"/>
                     <Button fx:id="sendButton"
                             text="Send"
+                            minWidth="-Infinity"
+                            minHeight="-Infinity"
                             onAction="#onSendMessage"
                             styleClass="send-button"/>
                 </HBox>

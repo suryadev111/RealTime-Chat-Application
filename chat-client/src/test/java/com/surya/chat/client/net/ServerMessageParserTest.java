@@ -1,9 +1,11 @@
 package com.surya.chat.client.net;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -13,93 +15,94 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ServerMessageParserTest {
 
-    @Test
-    void parsesOkAndErrorPreservingPipes() {
-        ServerMessage ok = ServerMessageParser.parse("OK|Logged in | ready");
-        ServerMessage.Ok okMsg = assertInstanceOf(ServerMessage.Ok.class, ok);
-        assertEquals("Logged in | ready", okMsg.message());
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
-        ServerMessage err = ServerMessageParser.parse("ERROR|Invalid | credentials\r");
-        ServerMessage.Error errMsg = assertInstanceOf(ServerMessage.Error.class, err);
-        assertEquals("Invalid | credentials", errMsg.reason());
+    @Test
+    void parsesSuccessAndErrorReplies() {
+        ServerMessage ok = ServerMessageParser.parse("{\"id\":\"1\",\"ok\":true,\"protocol\":2}");
+        ServerMessage.Reply okReply = assertInstanceOf(ServerMessage.Reply.class, ok);
+        assertEquals("1", okReply.id());
+        assertTrue(okReply.ok());
+        assertEquals(2, okReply.protocol());
+
+        ServerMessage err = ServerMessageParser.parse(
+                "{\"id\":\"2\",\"ok\":false,\"error\":\"INVALID_CREDENTIALS\",\"message\":\"Invalid username or password\"}\r");
+        ServerMessage.Reply errReply = assertInstanceOf(ServerMessage.Reply.class, err);
+        assertEquals("2", errReply.id());
+        assertFalse(errReply.ok());
+        assertEquals("INVALID_CREDENTIALS", errReply.error());
+        assertEquals("Invalid username or password", errReply.message());
     }
 
     @Test
-    void parsesDirectMessageWithPipesAndEscapedNewlines() {
-        ServerMessage msg = ServerMessageParser.parse(
-                "MSG|alice|a | b\\nline2\\\\tail|2026-12-05T12:21:04.608024800Z"
-        );
-        ServerMessage.DirectMessage dm = assertInstanceOf(ServerMessage.DirectMessage.class, msg);
-        assertEquals("alice", dm.fromUser());
-        assertEquals("a | b\nline2\\tail", dm.text());
-        assertEquals(Instant.parse("2026-12-05T12:21:04.608024800Z"), dm.timestamp());
+    void parsesMessageEventsWithQuotesPipesBackslashesNewlinesAndEmoji() throws Exception {
+        String text = "a \"quote\" | b\\c\nline2 😀";
+        String json = MAPPER.writeValueAsString(Map.of(
+                "event", "MESSAGE",
+                "messageId", 42,
+                "conversation", "user:alice",
+                "from", "alice",
+                "text", text,
+                "sentAt", "2026-12-05T12:21:04.608024800Z"
+        ));
+        ServerMessage msg = ServerMessageParser.parse(json);
+        ServerMessage.MessageEvent evt = assertInstanceOf(ServerMessage.MessageEvent.class, msg);
+        assertEquals(42L, evt.messageId());
+        assertEquals("user:alice", evt.conversation());
+        assertEquals("alice", evt.from());
+        assertEquals(text, evt.text());
+        assertEquals(Instant.parse("2026-12-05T12:21:04.608024800Z"), evt.sentAt());
+
+        String groupJson = MAPPER.writeValueAsString(Map.of(
+                "event", "MESSAGE",
+                "messageId", 43,
+                "conversation", "group:team",
+                "from", "bob",
+                "text", "x|y|z",
+                "sentAt", "2026-12-05T12:21:54Z"
+        ));
+        ServerMessage.MessageEvent grpEvt = assertInstanceOf(ServerMessage.MessageEvent.class, ServerMessageParser.parse(groupJson));
+        assertEquals("group:team", grpEvt.conversation());
+        assertEquals("bob", grpEvt.from());
+        assertEquals("x|y|z", grpEvt.text());
     }
 
     @Test
-    void parsesGroupMessageAndHistoryWithPipes() {
-        ServerMessage gm = ServerMessageParser.parse(
-                "GROUP_MSG|team|bob|x|y|z|2026-12-05T12:21:54Z"
-        );
-        ServerMessage.GroupMessage groupMsg = assertInstanceOf(ServerMessage.GroupMessage.class, gm);
-        assertEquals("team", groupMsg.group());
-        assertEquals("bob", groupMsg.fromUser());
-        assertEquals("x|y|z", groupMsg.text());
-        assertEquals(Instant.parse("2026-12-05T12:21:54Z"), groupMsg.timestamp());
-
+    void parsesHistoryUsersGroupsAndStatus() {
         ServerMessage hist = ServerMessageParser.parse(
-                "HISTORY|alice|past | msg|2026-12-05T10:00:00Z"
-        );
-        ServerMessage.History historyMsg = assertInstanceOf(ServerMessage.History.class, hist);
-        assertEquals("alice", historyMsg.sender());
-        assertEquals("past | msg", historyMsg.text());
-        assertEquals(Instant.parse("2026-12-05T10:00:00Z"), historyMsg.timestamp());
-    }
+                "{\"id\":\"5\",\"ok\":true,\"messages\":[{\"messageId\":10,\"from\":\"alice\",\"text\":\"past | msg\",\"sentAt\":\"2026-12-05T10:00:00Z\"}]}");
+        ServerMessage.Reply histReply = assertInstanceOf(ServerMessage.Reply.class, hist);
+        assertEquals(1, histReply.messages().size());
+        assertEquals(10L, histReply.messages().get(0).messageId());
+        assertEquals("alice", histReply.messages().get(0).from());
+        assertEquals("past | msg", histReply.messages().get(0).text());
+        assertEquals(Instant.parse("2026-12-05T10:00:00Z"), histReply.messages().get(0).sentAt());
 
-    @Test
-    void parsesStatusAndUsers() {
-        ServerMessage online = ServerMessageParser.parse("STATUS|bob|ONLINE");
-        ServerMessage.Status on = assertInstanceOf(ServerMessage.Status.class, online);
-        assertEquals("bob", on.username());
-        assertTrue(on.online());
+        ServerMessage users = ServerMessageParser.parse("{\"id\":\"6\",\"ok\":true,\"users\":[\"alice\",\"bob\"]}");
+        assertEquals(List.of("alice", "bob"), assertInstanceOf(ServerMessage.Reply.class, users).users());
 
-        ServerMessage offline = ServerMessageParser.parse("STATUS|bob|OFFLINE");
-        ServerMessage.Status off = assertInstanceOf(ServerMessage.Status.class, offline);
-        assertEquals("bob", off.username());
-        assertFalse(off.online());
+        ServerMessage groups = ServerMessageParser.parse("{\"id\":\"7\",\"ok\":true,\"groups\":[\"team\",\"project\"]}");
+        assertEquals(List.of("team", "project"), assertInstanceOf(ServerMessage.Reply.class, groups).groups());
 
-        ServerMessage users = ServerMessageParser.parse("USERS|alice,bob,surya");
-        ServerMessage.Users u = assertInstanceOf(ServerMessage.Users.class, users);
-        assertEquals(List.of("alice", "bob", "surya"), u.usernames());
+        ServerMessage on = ServerMessageParser.parse("{\"event\":\"STATUS\",\"user\":\"bob\",\"online\":true}");
+        ServerMessage.StatusEvent onEvt = assertInstanceOf(ServerMessage.StatusEvent.class, on);
+        assertEquals("bob", onEvt.user());
+        assertTrue(onEvt.online());
 
-        ServerMessage emptyUsers = ServerMessageParser.parse("USERS|");
-        ServerMessage.Users empty = assertInstanceOf(ServerMessage.Users.class, emptyUsers);
-        assertTrue(empty.usernames().isEmpty());
-
-        ServerMessage groups = ServerMessageParser.parse("GROUPS|team,project");
-        ServerMessage.Groups g = assertInstanceOf(ServerMessage.Groups.class, groups);
-        assertEquals(List.of("team", "project"), g.groups());
-
-        ServerMessage emptyGroups = ServerMessageParser.parse("GROUPS|");
-        ServerMessage.Groups eg = assertInstanceOf(ServerMessage.Groups.class, emptyGroups);
-        assertTrue(eg.groups().isEmpty());
-
-        ServerMessage allUsers = ServerMessageParser.parse("ALL_USERS|alice,bob");
-        ServerMessage.AllUsers au = assertInstanceOf(ServerMessage.AllUsers.class, allUsers);
-        assertEquals(List.of("alice", "bob"), au.usernames());
+        ServerMessage off = ServerMessageParser.parse("{\"event\":\"STATUS\",\"user\":\"bob\",\"online\":false}");
+        ServerMessage.StatusEvent offEvt = assertInstanceOf(ServerMessage.StatusEvent.class, off);
+        assertEquals("bob", offEvt.user());
+        assertFalse(offEvt.online());
     }
 
     @Test
     void rejectsMalformedLines() {
         assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse(null));
         assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("   "));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("UNKNOWN|foo"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("OK"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("ERROR|"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("MSG|alice|hello"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("MSG|alice|hello|not-a-timestamp"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("GROUP_MSG|team|hello|2026-12-05T10:00:00Z"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("STATUS|bob|AWAY"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("USERS"));
-        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("GROUPS"));
+        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("{bad-json"));
+        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("{\"event\":\"UNKNOWN\"}"));
+        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse("{\"id\":\"1\"}"));
+        assertThrows(IllegalArgumentException.class, () -> ServerMessageParser.parse(
+                "{\"event\":\"MESSAGE\",\"messageId\":1,\"conversation\":\"user:alice\",\"from\":\"alice\",\"text\":\"hi\",\"sentAt\":\"bad-ts\"}"));
     }
 }

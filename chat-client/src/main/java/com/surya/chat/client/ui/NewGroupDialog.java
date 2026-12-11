@@ -34,6 +34,10 @@ public final class NewGroupDialog {
         show(owner, theme, "Join a group", "Enter the group name to join", "Join", onJoin);
     }
 
+    public static void showJoinByCode(Window owner, String theme, Function<String, CompletableFuture<ActionResult>> onJoinByCode) {
+        show(owner, theme, "Join with invite code", "Enter the 12-character invite code", "Join", onJoinByCode);
+    }
+
     private static void show(
             Window owner,
             String theme,

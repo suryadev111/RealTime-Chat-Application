@@ -61,8 +61,8 @@
 
         <Label fx:id="errorLabel"
                wrapText="true"
-               minHeight="20"
-               prefHeight="20"
+               minHeight="-Infinity"
+               prefHeight="-Infinity"
                styleClass="inline-error"/>
 
         <Button fx:id="submitButton"
@@ -82,8 +82,12 @@
             </VBox.margin>
         </Button>
 
-        <HBox alignment="CENTER">
+        <HBox alignment="CENTER" spacing="8">
             <Label fx:id="serverFooterLabel" text="Server: localhost:9090" styleClass="login-footer"/>
+            <Button fx:id="settingsButton"
+                    text="Settings"
+                    onAction="#onOpenSettings"
+                    styleClass="section-action-button"/>
         </HBox>
     </VBox>
 </StackPane>

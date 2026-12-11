@@ -5,4 +5,15 @@ chat-client/target/
 *.iml
 *.db
 *.log
+*.p12
+*.pfx
+*.jks
+*.key
+*.pem
 src/main/resources/config.properties
+
+data/
+chat_app_before_2_1.sql
+*.p12
+*.jks
+certs/

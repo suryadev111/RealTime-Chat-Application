@@ -24,6 +24,14 @@ public class SessionRegistry {
     }
 
     /**
+     * Atomically replaces any existing session for {@code username} with {@code newHandler},
+     * returning the previous handler or {@code null}.
+     */
+    public ClientHandler replace(String username, ClientHandler newHandler) {
+        return sessions.put(username, newHandler);
+    }
+
+    /**
      * Removes the session only if it still maps to the given handler instance.
      */
     public boolean unregister(String username, ClientHandler handler) {

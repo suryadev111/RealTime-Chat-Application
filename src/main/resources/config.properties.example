@@ -1,8 +1,56 @@
 # Server Configuration
 server.port=9090
+server.idleTimeoutSeconds=60
+server.outgoingQueueCapacity=256
+
+# Session Token Configuration
+session.tokenTtlDays=7
+session.tokenMaxLifetimeDays=30
+session.maxPerUser=5
+
+# TLS Configuration (set server.tls.enabled=true and generate a keystore via scripts/generate-cert.*)
+server.tls.enabled=false
+server.tls.required=false
+server.tls.port=9443
+server.tls.keystore=
+server.tls.keystorePassword=
+server.tls.protocols=TLSv1.3,TLSv1.2
 
 # Database Configuration (MySQL default; SQLite fallback supported via jdbc:sqlite:chat.db)
 db.url=jdbc:mysql://localhost:3306/chat_app?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
 db.user=root
 db.password=
 db.pool.maxSize=10
+
+# Input Validation Limits
+validation.username.min=3
+validation.username.max=30
+validation.password.min=8
+validation.password.maxBytes=72
+validation.groupName.min=3
+validation.groupName.max=50
+validation.message.max=4000
+validation.history.max=200
+
+# Rate Limiting & Connection Limits
+ratelimit.login.addressMaxFailures=5
+ratelimit.login.usernameMaxFailures=10
+ratelimit.login.windowSeconds=60
+ratelimit.login.lockoutSeconds=60
+ratelimit.register.addressMaxPerHour=5
+ratelimit.message.ratePerSecond=5
+ratelimit.message.burst=10
+ratelimit.message.abuseMaxRejections=50
+ratelimit.message.abuseWindowSeconds=60
+ratelimit.connection.maxPerAddress=20
+ratelimit.connection.maxUnauthenticatedPerAddress=5
+ratelimit.preauth.maxMalformedLines=3
+
+# File Transfer HTTP(S) Endpoint
+file.http.port=9091
+file.storage.dir=data/attachments
+file.maxBytes=10485760
+file.orphanTtlMinutes=60
+file.uploadRatePerMinute=10
+file.maxConcurrentUploadsPerUser=2
+file.http.threads=8

@@ -1,5 +1,7 @@
 package com.surya.chat.client.ui;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.surya.chat.client.model.SessionState;
 import com.surya.chat.client.net.ClientConnection;
 import com.surya.chat.client.service.AuthService;
@@ -38,6 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LoginControllerUiTest {
 
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     @BeforeAll
     static void initJavaFx() throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
@@ -54,11 +58,13 @@ class LoginControllerUiTest {
         Prefs prefs = new Prefs();
         String originalHost = prefs.getHost();
         int originalPort = prefs.getPort();
+        boolean originalTls = prefs.isTlsEnabled();
 
         try (ServerSocket server = new ServerSocket(0)) {
             int testPort = server.getLocalPort();
             prefs.setHost("127.0.0.1");
             prefs.setPort(testPort);
+            prefs.setTlsEnabled(false);
 
             // Background server handling: (1) delayed wrong password, (2) register + login
             Thread serverThread = new Thread(() -> {
@@ -67,18 +73,29 @@ class LoginControllerUiTest {
                     try (Socket s1 = server.accept();
                          BufferedReader in1 = new BufferedReader(new InputStreamReader(s1.getInputStream(), StandardCharsets.UTF_8));
                          PrintWriter out1 = new PrintWriter(new OutputStreamWriter(s1.getOutputStream(), StandardCharsets.UTF_8), true)) {
-                        in1.readLine();
+                        JsonNode hello1 = MAPPER.readTree(in1.readLine());
+                        out1.println("{\"id\":\"" + hello1.path("id").asText() + "\",\"ok\":true,\"protocol\":2}");
+                        JsonNode login1 = MAPPER.readTree(in1.readLine());
                         Thread.sleep(250);
-                        out1.println("ERROR|Invalid username or password");
+                        out1.println("{\"id\":\"" + login1.path("id").asText() + "\",\"ok\":false,\"error\":\"INVALID_CREDENTIALS\",\"message\":\"Invalid username or password\"}");
                     }
                     // 2. Register then login
                     try (Socket s2 = server.accept();
                          BufferedReader in2 = new BufferedReader(new InputStreamReader(s2.getInputStream(), StandardCharsets.UTF_8));
                          PrintWriter out2 = new PrintWriter(new OutputStreamWriter(s2.getOutputStream(), StandardCharsets.UTF_8), true)) {
-                        assertEquals("REGISTER|surya|pass1234", in2.readLine());
-                        out2.println("OK|Registered surya");
-                        assertEquals("LOGIN|surya|pass1234", in2.readLine());
-                        out2.println("OK|Logged in as surya");
+                        JsonNode hello2 = MAPPER.readTree(in2.readLine());
+                        out2.println("{\"id\":\"" + hello2.path("id").asText() + "\",\"ok\":true,\"protocol\":2}");
+                        JsonNode reg = MAPPER.readTree(in2.readLine());
+                        assertEquals("REGISTER", reg.path("type").asText());
+                        assertEquals("surya", reg.path("username").asText());
+                        assertEquals("pass1234", reg.path("password").asText());
+                        out2.println("{\"id\":\"" + reg.path("id").asText() + "\",\"ok\":true,\"username\":\"surya\"}");
+
+                        JsonNode login2 = MAPPER.readTree(in2.readLine());
+                        assertEquals("LOGIN", login2.path("type").asText());
+                        assertEquals("surya", login2.path("username").asText());
+                        assertEquals("pass1234", login2.path("password").asText());
+                        out2.println("{\"id\":\"" + login2.path("id").asText() + "\",\"ok\":true,\"username\":\"surya\"}");
                     }
                 } catch (Exception ignored) {
                 }
@@ -164,13 +181,19 @@ class LoginControllerUiTest {
                 assertEquals("Invalid username or password", errorLabel.getText());
             });
 
-            // 2. Switch to Register mode and submit via Enter (ActionEvent on passwordField)
+            // 2. Switch to Register mode: short password shows inline error without hitting server, then valid register succeeds
             runOnFx(() -> {
                 registerTab.fire();
                 assertEquals("Register", submitButton.getText());
                 assertTrue(registerTab.getStyleClass().contains("mode-toggle-btn-active"));
                 assertTrue(errorLabel.getText().isEmpty());
+
                 usernameField.setText("surya");
+                passwordField.setText("short");
+                submitButton.fire();
+                assertFalse(submitButton.isDisabled());
+                assertEquals("Password must be 8 to 72 characters", errorLabel.getText());
+
                 passwordField.setText("pass1234");
                 passwordField.fireEvent(new ActionEvent());
             });
@@ -192,11 +215,12 @@ class LoginControllerUiTest {
             runOnFx(() -> {
                 assertFalse(submitButton.isDisabled());
                 assertFalse(spinner.isVisible());
-                assertTrue(errorLabel.getText().contains("Cannot reach server at 127.0.0.1:" + testPort));
+                assertTrue(errorLabel.getText().contains("Connection refused at 127.0.0.1:" + testPort));
             });
         } finally {
             prefs.setHost(originalHost);
             prefs.setPort(originalPort);
+            prefs.setTlsEnabled(originalTls);
         }
     }
 
