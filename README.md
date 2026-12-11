@@ -1,4 +1,4 @@
-# Real-Time Chat Application 2.0
+# Real-Time Chat Application V1 & V2
 
 A desktop messaging platform built from scratch in pure Java: a multi-client TCP/TLS server, a JavaFX 21 client, a dedicated HTTP(S) file-transfer endpoint, and MySQL 8 persistence. It uses a custom JSON-line protocol (**Protocol v2**) with no Spring and no WebSocket framework.
 
