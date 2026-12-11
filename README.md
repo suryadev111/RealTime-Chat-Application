@@ -1,86 +1,97 @@
-# Real-Time Chat Application
+# Real-Time Chat Application 2.0
 
-A multi-client TCP chat server in pure Java (`ServerSocket` / `Socket`) paired with a JavaFX 21 desktop client and MySQL 8 persistence.
+A desktop messaging platform built from scratch in pure Java: a multi-client TCP/TLS server, a JavaFX 21 client, a dedicated HTTP(S) file-transfer endpoint, and MySQL 8 persistence. It uses a custom JSON-line protocol (**Protocol v2**) with no Spring and no WebSocket framework.
 
-## Features
-- **Authentication:** User registration and login with BCrypt password hashing (`jBCrypt`), plus duplicate concurrent login rejection.
-- **One-on-One & Rich Messaging:** Real-time direct messages, offline message storage & delivery on next login, chronological conversation history (`HISTORY`), message replies, edits, soft deletes, delivery/read receipts, typing indicators, emoji reactions, and HTTP(S) file & image attachments with thumbnails.
-- **Groups:** Create, join (by name or `SecureRandom` invite code), leave, roles (`ADMIN`/`MEMBER`), member management, pinned messages (up to 5), per-user mute, group name/description updates, live group updates (`GROUP_UPDATE`), and join-time-filtered group history (`sent_at >= joined_at`).
-- **Presence & Unread Badges:** Live `ONLINE` / `OFFLINE` status updates, `lastSeenAt` tracking, online users list, unread message counters, and sidebar last-message previews.
-- **Resilient Desktop UI:** Dark and light CSS themes switchable at runtime, unfocused sound + taskbar attention notifications, and automatic exponential-backoff reconnect (`2s`–`30s`) with silent `RESUME` token re-login.
-- **People, Search & Settings (Phase 2.4):** User blocking/unblocking (symmetric DM & presence/last-seen/typing/receipt/reaction suppression), debounced server user search, in-chat message search with date filters (plus server-side global search), per-conversation mute & archive, profile editing, notification preferences, password change (revoking other sessions), and logout other sessions.
+**Author:** Surya Shekhar Bose
+**Status:** Phases 2.0 to 2.4 complete. Phase 2.5 (deployment and web client) is a [known gap](#known-gaps).
 
 ## Screenshots
-Save screenshots to `docs/screenshots/` using the filenames below:
 
-- **Login & Register:** `docs/screenshots/login.png`
-- **Main Chat (Dark Theme):** `docs/screenshots/main-dark.png`
-- **Main Chat (Light Theme):** `docs/screenshots/main-light.png`
-- **Group Chat & Dialogs:** `docs/screenshots/groups.png`
+| Main chat (dark) | Main chat (light) |
+|---|---|
+| ![Main dark](docs/screenshots/main-dark.png) | ![Main light](docs/screenshots/main-light.png) |
 
----
+| Group info (dark) | Group info (light) |
+|---|---|
+| ![Group info dark](docs/screenshots/group-info-dark.png) | ![Group info light](docs/screenshots/group-info-light.png) |
 
-## Architecture Overview
+| Search and block (dark) | Search and block (light) |
+|---|---|
+| ![Phase 2.4 dark](docs/screenshots/phase24-dark.png) | ![Phase 2.4 light](docs/screenshots/phase24-light.png) |
 
-### Server Layers (`src/main/java/com/surya/chat/`)
-- **Network (`ChatServer`, `ChatConnection`, `TcpChatConnection`, `ClientHandler`, `CommandRouter`, `RateLimiter`, `ConnectionLimiter`, `SessionRegistry`):** `ServerSocket`/`SSLServerSocket` accept loop on the main thread with per-IP connection limits; `TcpChatConnection` wraps each socket with a bounded outgoing queue and writer thread; `ClientHandler` enforces 10s `HELLO` handshake and 60s idle timeouts (`IDLE_TIMEOUT`); `CommandRouter` enforces central authorization policies, rate limits, and `RESUME` token sessions before dispatching to services.
-- **Protocol (`Commands`, `ErrorCodes`, `JsonCodec`, `ProtocolParser`, `Validator`):** UTF-8 newline-delimited JSON (Protocol v2) powered by Jackson, with a 64 KB max line limit (`TOO_LONG`), strict field-type/range validation, and `PING` heartbeats.
-- **Service (`AuthService`, `MessageService`, `GroupService`, `PresenceService`):** Business rules, membership checks, idempotent message storage (`clientMsgId`), store-first-then-deliver persistence, and presence broadcasts.
-- **Data (`Database`, `UserDao`, `MessageDao`, `GroupDao`):** Flyway database migrations (`src/main/resources/db/migration/`), HikariCP connection pool, and parameterized JDBC (`PreparedStatement`) queries against MySQL 8 (with SQLite support for automated tests).
+## Features
 
-### Client Layers (`chat-client/src/main/java/com/surya/chat/client/`)
-- **Network (`ClientConnection`, `ServerMessage`, `ServerMessageParser`, `RequestTracker`):** Pure TCP socket + single daemon reader thread (`chat-client-reader`) with `synchronized send(String)`, `ConcurrentHashMap`-backed `RequestTracker` with request-id correlation and timeouts, and zero JavaFX dependencies.
-- **Service (`AuthService`, `ChatService`, `ReconnectBackoff`):** Off-FX-thread sending/reconnecting (`HELLO` -> `RESUME` -> `USERS`/`ALL_USERS`/`GROUPS` -> reload open history) using an in-memory session token (no password stored in memory), UUID `clientMsgId` generation on `SEND_MESSAGE`, and exponential backoff (`2s, 4s, 8s, 16s, 30s`).
-- **Model (`SessionState`, `Conversation`, `ChatMessage`):** Observable lists/properties bound directly to JavaFX controls.
-- **UI (`ChatApp`, `LoginController`, `MainController`, `ConversationCell`, `MessageCell`, `NewGroupDialog`, `SettingsDialog`):** FXML layouts styled via CSS variables (`theme-dark.css`, `theme-light.css`, `components.css`).
+**Accounts and sessions**
+- Register and login with BCrypt (`jBCrypt`), duplicate-login protection
+- 256-bit `SecureRandom` session tokens (only SHA-256 hashes stored), `RESUME` reconnects
+- Change password (revokes other sessions), list sessions, log out other sessions
 
-### Threading Model
-- **Server:** One main accept thread + cached worker thread pool (one thread per client socket); `finally` cleanup removes the session and broadcasts `OFFLINE`.
-- **Client:** The JavaFX Application Thread only renders UI and handles events (never blocks on socket I/O). All socket reads run on `ClientConnection`'s daemon reader thread, writes/connects run on background executors, and every UI mutation is marshaled via `Platform.runLater(...)`.
+**Messaging**
+- Real-time one-on-one chat, offline storage and delivery, chronological history
+- Replies with quoted preview and jump-to-message, edit, soft delete
+- Sent, delivered and read receipts (with a privacy toggle), typing indicators, emoji reactions
+- Idempotent sends: a retry with the same `clientMsgId` never creates a duplicate
 
-### Protocol Summary
-Line-based UTF-8 JSON TCP protocol (**Protocol v2**; max 64 KB per line). Every connection starts with a `HELLO` handshake (`{"id":"1","type":"HELLO","protocol":2,"client":"javafx"}`). See [docs/protocol-v2.md](docs/protocol-v2.md) for the full specification.
+**Groups**
+- Create and join by name or invite code, `ADMIN` and `MEMBER` roles, member management
+- Pinned messages (up to 5), per-user mute, name and description updates with live `GROUP_UPDATE` events
+- History is filtered to messages sent after the member joined
 
-| Direction | Command / Event | JSON Shape |
-| --- | --- | --- |
-| Client → Server | Handshake | `{"id":"1","type":"HELLO","protocol":2,"client":"javafx"}` |
-| Client → Server | Register / Login | `{"id":"...","type":"REGISTER"\|"LOGIN","username":"...","password":"..."}` |
-| Client → Server | Send / Edit / Delete | `{"id":"...","type":"SEND_MESSAGE","conversation":"user:bob"\|"group:team","text":"...","clientMsgId":"...","replyTo":41}`, `EDIT_MESSAGE`, `DELETE_MESSAGE` |
-| Client → Server | Groups | `{"id":"...","type":"GROUP_CREATE"\|"GROUP_JOIN"\|"GROUP_LEAVE","name":"..."}`, `{"id":"...","type":"GROUPS"}` |
-| Client → Server | History / Users / Logout | `{"id":"...","type":"HISTORY","conversation":"...","limit":50}`, `USERS`, `ALL_USERS`, `LOGOUT` |
-| Server → Client | Replies | `{"id":"...","ok":true,...}` or `{"id":"...","ok":false,"error":"CODE","message":"..."}` |
-| Server → Client | Live Events | `{"event":"MESSAGE","messageId":1,"conversation":"...","from":"...","text":"...","sentAt":"..."}`, `{"event":"STATUS","user":"...","online":true\|false}` |
+**Files and images** (separate HTTP(S) path, never the chat socket)
+- Streamed 10 MB size limit, magic-byte validation for JPG, JPEG, PNG, PDF, DOCX and TXT
+- Image re-encoding with a 40 MP decompression-bomb guard, 320 px thumbnails
+- Path-traversal protection, random stored names, member-only downloads, orphan cleanup
 
----
+**People, search and settings**
+- Symmetric block and unblock (suppresses messages, presence, last seen, typing, receipts, reactions)
+- User search, in-chat message search with date filter, per-conversation mute and archive
+- Profile editing and notification preferences
 
-## Setup
+**Security**
+- TLS 1.3 and 1.2, one central authorization policy table for every command
+- Rate limits on auth, messaging, receipts, search, blocking, invites and uploads, plus per-address connection caps
+- Parameterized queries only, input validation, logs contain events and never message text
+
+**Desktop UI**
+- Dark and light themes, sound and taskbar notifications when unfocused
+- Automatic reconnect with exponential backoff (2 s to 30 s)
+
+## Quick Start
 
 ### Prerequisites
-- **Java:** JDK 17+
-- **Maven:** 3.8+ (or IntelliJ IDEA bundled Maven)
-- **Database:** MySQL 8.0.16+
+- JDK 17+
+- Maven 3.8+
+- MySQL 8.0.16+
 
-### 1. Database & Configuration
-1. Load the schema into MySQL:
-   ```bash
-   mysql -u root -p < sql/schema.sql
-   ```
-2. Copy the example config and add your MySQL credentials:
-   ```bash
-   cp src/main/resources/config.properties.example src/main/resources/config.properties
-   ```
-   Edit `src/main/resources/config.properties` (`db.url`, `db.user`, `db.password`).
+### 1. Database and configuration
+Flyway runs migrations `V1` to `V9` automatically on startup.
+```bash
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS chat_app;"
+cp src/main/resources/config.properties.example src/main/resources/config.properties
+```
+Edit `config.properties` and set `db.url`, `db.user` and `db.password`. This file is not committed.
 
-### 2. Optional TLS Transport
-For local development, `server.tls.enabled=false` by default (plain TCP on port `9090`, file HTTP on port `9091`) and the client's **Use TLS** switch defaults to off for `localhost` / `127.0.0.1`. To enable TLS:
-1. Generate a development PKCS12 keystore and public `.crt` with `localhost` and `127.0.0.1` SANs (pass an optional LAN IP or hostname as the first argument):
-   ```bat
-   scripts\generate-cert.bat
-   ```
+### 2. Build
+```bash
+mvn clean package                              # server + tests
+cd chat-client && mvn clean package            # client + tests
+```
+
+### 3. Run
+```bash
+java -jar target/chat-app-1.0.0-SNAPSHOT.jar                      # server
+java -jar chat-client/target/chat-client-1.0.0-SNAPSHOT.jar       # client
+```
+Alternatives: `run-server.bat` and `run-client.bat`, or `mvn exec:java` (server) and `cd chat-client && mvn javafx:run` (client).
+
+By default the server runs in plain mode (chat on port `9090`, files on `9091`) and the client's **Use TLS** switch is off for `localhost`.
+
+### 4. Enable TLS (optional for local use)
+1. Generate a development keystore and certificate (add a LAN IP or hostname as the first argument if needed):
    ```bash
-   ./scripts/generate-cert.sh
+   ./scripts/generate-cert.sh        # Windows: scripts\generate-cert.bat
    ```
-2. Enable TLS in `src/main/resources/config.properties`:
+2. In `config.properties`:
    ```properties
    server.tls.enabled=true
    server.tls.required=false
@@ -89,89 +100,179 @@ For local development, `server.tls.enabled=false` by default (plain TCP on port 
    server.tls.keystorePassword=changeit
    server.tls.protocols=TLSv1.3,TLSv1.2
    ```
-   Set `server.tls.required=true` to disable the plain TCP listener on `server.port`.
-3. For a real CA certificate (e.g. Let's Encrypt), convert `fullchain.pem` and `privkey.pem` to PKCS12:
-   ```bash
-   openssl pkcs12 -export -in fullchain.pem -inkey privkey.pem -out certs/server.p12 -name chatserver
-   ```
-4. In the desktop client **Settings**, set the TLS port (`9443`), check **Use TLS**, select `certs/server.crt` under **Trusted certificate** (for self-signed certs), and click **Test connection**.
+   Set `server.tls.required=true` to disable the plain listener.
+3. In the client's **Settings**: set the TLS port to `9443`, tick **Use TLS**, choose `certs/server.crt` as the trusted certificate, then click **Test connection**.
 
-### 2. Run Server & Client
-
-> **Recommended (run the built shaded JARs directly):**
-> ```powershell
-> # Start server (from project root)
-> java -jar target/chat-app-1.0.0-SNAPSHOT.jar
->
-> # Start desktop client (from project root)
-> java -jar chat-client/target/chat-client-1.0.0-SNAPSHOT.jar
-> ```
-> *(If you modified server or client code, rebuild the JARs first with `mvn clean package` in root and in `chat-client/`.)*
-
-Or using the root launcher scripts (builds shaded JARs automatically if missing):
-```bat
-run-server.bat
-run-client.bat
-```
-Or via Maven directly:
+For a real CA certificate (for example Let's Encrypt), convert it to PKCS12:
 ```bash
-# Server (from project root)
-mvn exec:java
-
-# Client (from chat-client/)
-cd chat-client
-mvn javafx:run
+openssl pkcs12 -export -in fullchain.pem -inkey privkey.pem -out certs/server.p12 -name chatserver
 ```
 
-### 3. Run Tests
+## Demo Flow
+
+1. Start the server and open two clients. Register `alice` and `bob`.
+2. Send messages both ways and watch sent, delivered and read states change.
+3. Reply to, edit, delete and react to a message.
+4. Create a group, add the second user and pin a message.
+5. Send an image and a PDF. Rename an `.exe` to `.png` and confirm it is rejected.
+6. Block a user and confirm their messages return `BLOCKED`.
+7. Change the password and confirm the other window logs out.
+8. Restart the server and confirm history persists.
+
+## Protocol
+
+UTF-8 JSON lines, 64 KB maximum line length, a request id on every command. Server events carry no id. Every connection starts with `HELLO`, which checks the protocol version, followed by `REGISTER`, `LOGIN` or `RESUME`.
+
+```json
+{"id":"1","type":"HELLO","protocol":2,"client":"javafx"}
+```
+
+- Every command, event and error code: [docs/protocol-v2.md](docs/protocol-v2.md)
+- File upload and download flow (`POST /files/upload`, `GET /files/{id}`, `GET /files/{id}/thumb`): [docs/file-transfer.md](docs/file-transfer.md)
+
+## Architecture
+
+```
+Transport (TCP / TLS)  ->  ChatConnection interface
+          |
+   CommandRouter        session check, rate limit, authorization, block check
+          |
+   Services             Auth, Session, Message, Group, Presence, Typing,
+          |             Attachment, FileValidation, Block, Account
+   DAOs / Database      HikariCP, PreparedStatement only
+```
+
+- **Server** (`src/main/java/com/surya/chat/`): `ChatServer` runs the plain and TLS accept loops and the file server. `TcpChatConnection` gives each connection a bounded outgoing queue and writer thread so a slow client cannot block others. `CommandRouter` enforces a central policy table (`PUBLIC_AFTER_HELLO`, `AUTHENTICATED`, `MEMBER_OF_CONVERSATION`, `ADMIN_OF_GROUP`).
+- **Client** (`chat-client/`): `ClientConnection` has no JavaFX dependency. `RequestTracker` matches replies to request ids. `ChatService` handles heartbeat, backoff, `RESUME`, receipt batching and typing throttles.
+- **Threading:** the JavaFX thread only renders. Socket, reconnect and file work run on background threads and update the UI through `Platform.runLater`. The server runs one worker per client plus a bounded pool for file transfers and a scheduler for expired sessions and orphan attachments.
+- **Migrations** (`src/main/resources/db/migration/`): `V1__baseline.sql` to `V9__backfill_delivered_status.sql`.
+
+## Project Structure
+
+```
+RealTime Chat Application/
+├── pom.xml                         # Server Maven build (Java 17, shaded JAR)
+├── README.md
+├── run-server.bat, run-client.bat
+├── realtime-chat.code-workspace    # Multi-folder IDE workspace (server + client)
+├── chat_app_before_2_1.sql         # Pre-2.1 MySQL backup (used for migration checks)
+│
+├── docs/
+│   ├── protocol-v2.md              # Current protocol reference
+│   ├── protocol.md                 # Original v1 protocol
+│   ├── file-transfer.md
+│   ├── load-test-results.md
+│   ├── prd-conformance.md
+│   └── screenshots/
+│
+├── scripts/                        # generate-cert.bat / generate-cert.sh
+├── sql/schema.sql
+│
+├── src/                            # Backend server
+│   ├── main/java/com/surya/chat/
+│   │   ├── ChatServer.java
+│   │   ├── dao/                    # Attachment, Block, ConversationSettings, Group,
+│   │   │                           # Message, MessageStatus, Reaction, Session, User
+│   │   ├── db/                     # Database (HikariCP + Flyway)
+│   │   ├── model/                  # Attachment, Group, Message, User
+│   │   ├── network/                # ChatConnection, TcpChatConnection, ClientHandler,
+│   │   │                           # CommandRouter, SessionRegistry, FileHttpServer,
+│   │   │                           # RateLimiter, ConnectionLimiter
+│   │   ├── protocol/               # Commands, ErrorCodes, JsonCodec, ProtocolParser,
+│   │   │                           # ProtocolException, Validator
+│   │   ├── service/                # Account, Attachment, Auth, Block, FileValidation,
+│   │   │                           # Group, Message, Presence, Session, Typing
+│   │   └── util/                   # Config, PasswordUtil
+│   ├── main/resources/
+│   │   ├── config.properties.example
+│   │   ├── logging.properties
+│   │   └── db/migration/           # V1 to V9
+│   └── test/java/com/surya/chat/   # Integration tests per phase, plus dao/, db/,
+│                                   # network/, protocol/ and service/ unit tests
+│
+└── chat-client/                    # JavaFX 21 desktop client
+    ├── pom.xml
+    ├── README.md
+    └── src/
+        ├── main/java/com/surya/chat/client/
+        │   ├── ChatApp.java, Launcher.java
+        │   ├── model/              # ChatMessage, Conversation, SessionState
+        │   ├── net/                # ClientConnection, RequestTracker, ServerMessage,
+        │   │                       # ServerMessageParser, SslContextFactory
+        │   ├── service/            # AuthService, ChatService, FileTransferService,
+        │   │                       # ReconnectBackoff
+        │   ├── ui/                 # Login/Main controllers, ConversationCell, MessageCell,
+        │   │                       # GroupInfoDialog, NewGroupDialog, SettingsDialog
+        │   └── util/               # AvatarFactory, EmojiAssets, NotificationHelper,
+        │                           # Prefs, TimeFormat
+        ├── main/resources/com/surya/chat/client/
+        │   ├── css/                # theme-dark, theme-light, components
+        │   ├── emoji/              # Twemoji PNGs
+        │   └── fxml/               # login.fxml, main.fxml
+        └── test/java/com/surya/chat/client/   # net/, service/, ui/ and util/ tests
+```
+
+### Tech stack
+| Layer | Technology |
+|---|---|
+| Language | Java 17 |
+| Client | JavaFX 21, FXML, CSS themes |
+| Networking | `ServerSocket` / `SSLServerSocket`, `HttpServer` / `HttpsServer` |
+| JSON | Jackson 2.19.1 |
+| Database | MySQL 8 (SQLite for tests), HikariCP 5.1.0, Flyway 11.20.0 |
+| Security | jBCrypt 0.4, `SecureRandom` tokens, TLS 1.3 and 1.2 |
+| Build and test | Maven 3, JUnit 5 |
+
+## Testing
+
 ```bash
-# Server tests (43 tests)
-mvn test
-
-# Client tests (40 tests)
-cd chat-client
-mvn test
+mvn clean package                       # server tests
+cd chat-client && mvn clean package     # client tests
 ```
 
----
+| Suite | Tests |
+|---|---|
+| Server | 48 <!-- TODO: your earlier README said 45; confirm the current count --> |
+| Client | 41 |
 
-## Packaging & Optional Windows Installer
+Coverage includes JSON parsing and validation, authorization rules, rate limiting, idempotent sends, receipt transitions, a v1 to v2 migration check, restart persistence, security cases (unauthorized access, forged ids, oversized messages, bad file types, login floods), and a 100-client load test that finished with no duplicate or lost messages.
 
-### Runnable Fat JARs
-```bash
-mvn clean package
-mvn -f chat-client/pom.xml clean package
-```
-Outputs:
-- `target/chat-app-1.0.0-SNAPSHOT.jar` (`com.surya.chat.ChatServer`)
-- `chat-client/target/chat-client-1.0.0-SNAPSHOT.jar` (`com.surya.chat.client.Launcher`, bundling OpenJFX 21 for Windows)
+- Load test details: [docs/load-test-results.md](docs/load-test-results.md)
+- Requirement-by-requirement check against the PRD: [docs/prd-conformance.md](docs/prd-conformance.md)
 
-### Optional `jpackage` Windows Installer
-Prerequisites: JDK 17+ (`jpackage`) and **WiX Toolset 3.x** on `PATH` (required by `jpackage` on Windows to build `.msi`/`.exe` installers).
-```bash
-jpackage ^
-  --type exe ^
-  --name "RealTimeChat" ^
-  --input chat-client/target ^
-  --main-jar chat-client-1.0.0-SNAPSHOT.jar ^
-  --main-class com.surya.chat.client.Launcher ^
-  --win-shortcut ^
-  --win-menu
-```
+## Known Gaps
 
----
+**Phase 2.5 is not built.** The PRD allows Phases 2.4 and 2.5 to be listed as known gaps.
 
-## Design Decisions & Known Limitations
-- **Raw TCP sockets instead of Spring/WebSockets:** Exposes framing, `synchronized` socket writes, thread lifecycles, and connection cleanup explicitly.
-- **Line-based `|` protocol:** Easy to inspect and test with `telnet`/`ncat`; message text escapes `\` and `\n` and uses field-limited splitting so `|` inside messages is preserved.
-- **BCrypt + `PreparedStatement`:** Passwords are never stored in plaintext, and all SQL queries are parameterized.
-- **Group history visibility (`sent_at >= joined_at`):** Joining or rejoining a group only exposes messages sent after the user's latest `joined_at` timestamp.
-- **In-memory session tokens for reconnect:** After login/register, the client stores only the session token in memory (never on disk or in `Preferences`) and clears the password field immediately; reconnects use `HELLO -> RESUME` without resending passwords.
-- **Known limitations:** Group `SYSTEM` audit messages (G8) were skipped to keep `messages` schema and receipt/reaction queries non-invasive; offline group messages are fetched via `HISTORY` on open rather than pushed on login; group timestamps use MySQL `TIMESTAMP` (1-second precision); SQLite test mode uses a `LIKE` fallback for `SEARCH_MESSAGES` while MySQL uses the `FULLTEXT` index; the client UI provides in-chat message search (global search is server-protocol only) and text profile editing (avatar attachment upload is supported in the server protocol without a Settings avatar file picker).
+- VPS deployment as a service
+- Nightly database backup
+- WebSocket gateway
+- Mobile-first web client
+- Domain name and HTTPS for the web client
 
-## Attribution
-- Emoji reaction icons (`chat-client/src/main/resources/com/surya/chat/client/emoji/`) are from [Twemoji](https://github.com/twitter/twemoji) (graphics licensed under CC-BY 4.0).
+**Current limitations**
+- No group `SYSTEM` audit messages ("alice added bob")
+- Global message search and the avatar picker work on the server but are not exposed in the desktop UI, which offers in-chat search and text profile editing
+- Offline group messages are fetched through `HISTORY` when a group is opened, not pushed at login
+- Group `joined_at` comparisons use 1-second `TIMESTAMP` precision
+
+## Roadmap
+- Global search bar and avatar picker in the desktop UI
+- End-to-end encryption with per-device key exchange
+- Multi-device sync and native push notifications
+- `Dockerfile` and `docker-compose.yml` (app, MySQL 8, certificate volume)
 
 ## What I Learned
-<!-- Fill in your own reflections here -->
-- ...
+
+<!-- TODO: edit these into your own words. -->
+
+- **Give messages a stable identity early.** Replies, edits, deletes, reactions and receipts all depend on message ids, and a client-generated id makes retries safe.
+- **Version the protocol and the schema.** Request ids removed the ambiguity of v1, and versioned migrations let existing data survive the upgrade.
+- **Centralize authorization.** One policy table that every command passes through is easier to test and harder to forget than checks scattered across handlers.
+- **Test concurrency for real.** The 100-client load test showed thread behavior that unit tests never did.
+- **Security is many small habits.** Prepared statements, content-based file checks, random stored names, rate limits and no message text in logs each close a different hole.
+- **Build in shippable phases.** Ending each phase with something runnable and committed kept the scope under control.
+
+## Attribution
+
+Emoji reaction icons are from [Twemoji](https://github.com/twitter/twemoji), graphics licensed under CC-BY 4.0.
