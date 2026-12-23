@@ -3,7 +3,7 @@
 A desktop messaging platform built from scratch in pure Java: a multi-client TCP/TLS server, a JavaFX 21 client, a dedicated HTTP(S) file-transfer endpoint, and MySQL 8 persistence. It uses a custom JSON-line protocol (**Protocol v2**) with no Spring and no WebSocket framework.
 
 **Author:** Surya Shekhar Bose
-**Status:** Phases 2.0 to 2.4 complete. Phase 2.5 (deployment and web client) is a [known gap](#known-gaps)..
+**Status:** Phases 2.0 to 2.4 complete. Phase 2.5 (deployment and web client) is a [known gap](#known-gaps)....
 
 ## Screenshots
 
